@@ -243,7 +243,7 @@ class Client(BaseClient):
         if rsp := await self._push_deliver.execute(sso.cmd, sso):
             self._events.emit(rsp, self)
 
-    async def _send_msg_raw(self, pb: dict, *, grp_id=0, uid="") -> SendMsgRsp:
+    async def _send_msg_raw(self, pb: dict, *, grp_id=0, uid="") -> tuple[SendMsgRsp, int]:
         seq = self.seq + 1
         sendto = {}
         if not grp_id:  # friend
@@ -256,18 +256,19 @@ class Client(BaseClient):
             sendto[3] = {1: grp_id, 2: uid}
         else:
             assert False
+        rand = int.from_bytes(os.urandom(4), byteorder="big", signed=False)
         body = {
             1: sendto,
             2: {1: 1, 2: 0, 3: 0},
             3: pb,
             4: seq,
-            5: int.from_bytes(os.urandom(4), byteorder="big", signed=False),  # rand
+            5: rand,  # rand
         }
         if not grp_id:
             body[6] = {1: timestamp()}
 
         packet = await self.send_uni_packet("MessageSvc.PbSendMsg", proto_encode(body))
-        return SendMsgRsp.decode(packet.data)
+        return SendMsgRsp.decode(packet.data), rand
 
     async def _send_file_msg_raw(self, file: File, uid: str) -> SendMsgRsp:
         seq = self.seq + 1
@@ -297,31 +298,31 @@ class Client(BaseClient):
         packet = await self.send_uni_packet("MessageSvc.PbSendMsg", proto_encode(body))
         return SendMsgRsp.decode(packet.data)
 
-    async def send_grp_msg(self, msg_chain: list[Element], grp_id: int) -> int:
-        result = await self._send_msg_raw({1: (await build_message(msg_chain)).encode()}, grp_id=grp_id)
+    async def send_grp_msg(self, msg_chain: list[Element], grp_id: int) -> tuple[int, int]:
+        result, rand = await self._send_msg_raw({1: (await build_message(msg_chain)).encode()}, grp_id=grp_id)
         if result.ret_code:
             raise AssertionError(result.ret_code, result.err_msg)
-        return result.seq
+        return result.seq, rand
 
-    async def send_friend_msg(self, msg_chain: list[Element], uid: str) -> int:
-        result = await self._send_msg_raw({1: (await build_message(msg_chain)).encode()}, uid=uid)
+    async def send_friend_msg(self, msg_chain: list[Element], uid: str) -> tuple[int, int]:
+        result, rand = await self._send_msg_raw({1: (await build_message(msg_chain)).encode()}, uid=uid)
         if result.ret_code:
             raise AssertionError(result.ret_code, result.err_msg)
-        return result.seq
+        return result.seq, rand
 
-    async def send_grp_forward_msg(self, forward_msg: MulitMsg, grp_id: int):
+    async def send_grp_forward_msg(self, forward_msg: MulitMsg, grp_id: int) -> tuple[int, int]:
         forward_msg.resid = await _get_mulitmsg_resid(self, forward_msg, grp_id=grp_id)
-        result = await self._send_msg_raw({1: (await build_message([forward_msg])).encode()}, grp_id=grp_id)
+        result, rand = await self._send_msg_raw({1: (await build_message([forward_msg])).encode()}, grp_id=grp_id)
         if result.ret_code:
             raise AssertionError(result.ret_code, result.err_msg)
-        return result.seq
+        return result.seq, rand
 
-    async def send_friend_forward_msg(self, forward_msg: MulitMsg, uid: str):
+    async def send_friend_forward_msg(self, forward_msg: MulitMsg, uid: str) -> tuple[int, int]:
         forward_msg.resid = await _get_mulitmsg_resid(self, forward_msg, target=uid)
-        result = await self._send_msg_raw({1: (await build_message([forward_msg])).encode()}, uid=uid)
+        result, rand = await self._send_msg_raw({1: (await build_message([forward_msg])).encode()}, uid=uid)
         if result.ret_code:
             raise AssertionError(result.ret_code, result.err_msg)
-        return result.seq
+        return result.seq, rand
 
     async def upload_grp_image(self, image: BinaryIO, grp_id: int, is_emoji=False, summary: str | None = None) -> Image:
         return await self._highway.upload_image(image, gid=grp_id, biz_type=1 if is_emoji else 0, summary=summary)

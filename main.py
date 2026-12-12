@@ -12,7 +12,7 @@ from hiro.client.message.elems import At, Emoji, ForwardNode, MulitMsg, Quote, T
 async def msg_handler(client: Client, event: GroupMessage):
     # print(event)
     if event.msg.startswith("114514"):
-        msg_seq = await client.send_grp_msg([At.build(event), Text("1919810")], event.grp_id)
+        msg_seq, _rand = await client.send_grp_msg([At.build(event), Text("1919810")], event.grp_id)
         await asyncio.sleep(5)
         await client.recall_grp_msg(event.grp_id, msg_seq)
     elif event.msg.startswith("imgs"):
@@ -40,7 +40,7 @@ async def msg_handler(client: Client, event: GroupMessage):
                 ),
             ]
         )
-        seq = await client.send_grp_forward_msg(forward_msg, event.grp_id)
+        seq, _rand = await client.send_grp_forward_msg(forward_msg, event.grp_id)
         print(f"group forward send ok: seq={seq}, resid={forward_msg.resid}")
     elif event.msg.startswith("forward_get"):
         resid = event.msg.removeprefix("forward_get").strip()
@@ -111,7 +111,7 @@ async def friend_msg_handler(client: Client, event: FriendMessage):
         info = await client.get_friend_msg(event.from_uid, event.seq)
         await client.send_friend_msg([Text(repr(info))], event.from_uid)
     elif event.msg.startswith("recall"):
-        seq = await client.send_friend_msg([Text("114514")], event.from_uid)
+        seq, _rand = await client.send_friend_msg([Text("114514")], event.from_uid)
         await asyncio.sleep(3)
         await client.recall_friend_msg(event.from_uid, seq)
         print(f"[recall] ok seq={seq}")

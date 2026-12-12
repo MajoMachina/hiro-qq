@@ -55,10 +55,10 @@ await client.friend_like(event.uid, 10)
 
 | 方法 | 说明 |
 |------|------|
-| `await client.send_grp_msg(chain, grp_id)` | 发送群消息，返回 `seq` |
-| `await client.send_friend_msg(chain, uid)` | 发送私聊消息，返回 `seq` |
-| `await client.send_grp_forward_msg(forward, grp_id)` | 发送群合并转发，返回 `seq` |
-| `await client.send_friend_forward_msg(forward, uid)` | 发送私聊合并转发，返回 `seq` |
+| `await client.send_grp_msg(chain, grp_id)` | 发送群消息，返回 `(seq, rand)` |
+| `await client.send_friend_msg(chain, uid)` | 发送私聊消息，返回 `(seq, rand)` |
+| `await client.send_grp_forward_msg(forward, grp_id)` | 发送群合并转发，返回 `(seq, rand)` |
+| `await client.send_friend_forward_msg(forward, uid)` | 发送私聊合并转发，返回 `(seq, rand)` |
 | `await client.get_grp_msg(grp_id, start, end=0)` | 读取群消息 |
 | `await client.get_friend_msg(uid, start, end=0)` | 读取私聊消息 |
 | `await client.get_forward_msg(resid, is_group=True)` | 读取合并转发内容 |

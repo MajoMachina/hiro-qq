@@ -18,14 +18,14 @@ await client.send_grp_msg([Text("晚上好")], group_id)
 await client.send_friend_msg([Text("晚上好")], user_uid)
 ```
 
-发送接口返回消息序号 `seq`，后续撤回消息时会用到：
+发送接口返回 `(seq, rand)`。`seq` 是服务端消息序号，后续撤回消息时会用到；`rand` 是本次发送的随机值，可在设置群精华等接口中使用。
 
 ```python
 import asyncio
 
 from hiro.client.message.elems import Text
 
-seq = await client.send_grp_msg([Text("五秒后撤回")], group_id)
+seq, rand = await client.send_grp_msg([Text("五秒后撤回")], group_id)
 await asyncio.sleep(5)
 await client.recall_grp_msg(group_id, seq)
 ```
@@ -50,7 +50,7 @@ async def welcome(client: Client, event: GroupMessage) -> None:
         Text(" 欢迎回来！"),
         Emoji(66),
     ]
-    seq = await client.send_grp_msg(chain, event.grp_id)
+    seq, rand = await client.send_grp_msg(chain, event.grp_id)
 ```
 
 `At.build(event)` 会引用当前消息发送者的 QQ 号和 UID。`Emoji` 的编号是 QQ 内置表情编号。
@@ -211,12 +211,13 @@ forward = MulitMsg(
     ]
 )
 
-seq = await client.send_grp_forward_msg(forward, event.grp_id)
+seq, rand = await client.send_grp_forward_msg(forward, event.grp_id)
 print("消息序号：", seq)
+print("消息随机值：", rand)
 print("资源编号：", forward.resid)
 ```
 
-私聊使用 `send_friend_forward_msg(forward, user_uid)`。
+私聊使用 `send_friend_forward_msg(forward, user_uid)`，同样返回 `(seq, rand)`。
 
 收到合并转发时，消息段会包含 `MulitMsg.resid`。可以根据 `resid` 读取完整节点：
 
