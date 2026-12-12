@@ -288,17 +288,13 @@ class HighWaySession:
                 bs=1048576,
             )
         w, h = info.width, info.height
+        node = ret.upload.msg_info.body[0].index
         if gid:
             fileid = proto_decode(ret.upload.compat_qmsg).into(7, int)
-            ret_body = ret.upload.msg_info.body
-            if ret_body and ret_body[0].pic:
-                url = "https://multimedia.nt.qq.com.cn" + ret_body[0].pic.url_path
-            else:
-                url = f"https://gchat.qpic.cn/gchatpic_new/{self._client.uin}/{gid}-{fileid}-{fmd5.hex().upper()}/0?term=2"
+            url = await self.get_grp_img_url(gid, node)
         else:
-            path = proto_decode(ret.upload.compat_qmsg).into(29, dict[int, bytes])[30]
             fileid = 0
-            url = "https://multimedia.nt.qq.com.cn/" + path.decode()
+            url = await self.get_pri_img_url(uid, node)
 
         return Image(
             id=fileid,
@@ -516,7 +512,7 @@ class HighWaySession:
         return Video(
             name=index.info.name,
             size=index.info.size,
-            url="",
+            url=await self.get_video_url(index, gid, uid),
             id=0,
             md5=bytes.fromhex(index.info.hash),
             qmsg=None,
