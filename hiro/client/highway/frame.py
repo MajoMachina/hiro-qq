@@ -17,14 +17,15 @@ def write_frame(head: bytes, body: bytes) -> bytes:
 def read_frame(
     reader: BinaryIO,
 ) -> tuple[HighwayTransRespHead, bytes]:
-    head = reader.read(9)
-    if len(head) != 9 and head[0] != 0x28:
-        raise ValueError("Invalid frame head", head)
-    hl, bl = struct.unpack("!II", head[1:])
-    try:
-        return (
-            HighwayTransRespHead.decode(reader.read(hl)),
-            reader.read(bl),
-        )
-    finally:
-        reader.read(1)  # flush end byte
+    frame = reader.read()
+    if len(frame) < 10 or frame[0] != 0x28 or frame[-1] != 0x29:
+        raise ValueError("Invalid Highway frame")
+
+    hl, bl = struct.unpack("!II", frame[1:9])
+    expected_len = 9 + hl + bl + 1
+    if len(frame) != expected_len:
+        raise ValueError("Invalid frame length", expected_len, len(frame))
+
+    head = frame[9 : 9 + hl]
+    body = frame[9 + hl : 9 + hl + bl]
+    return HighwayTransRespHead.decode(head), body
