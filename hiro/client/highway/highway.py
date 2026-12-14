@@ -65,7 +65,7 @@ class HighWaySession:
         self._use_optimum = use_optimum
         self._session_sig: bytes | None = None
         self._session_key: bytes | None = None
-        self._session_addr_list: list[tuple[str, int]] = []
+        self._session_addrs: dict[int, list[tuple[str, int]]] = {}
         self._sequence = 0
         self._flash_transfer = FlashTransferContext(self.logger)
 
@@ -81,14 +81,21 @@ class HighWaySession:
         pb = HttpConn0x6ffRsp.decode(rsp.data)
         if not pb:
             raise ValueError("info not found, try again later")
+
+        session_addrs: dict[int, list[tuple[str, int]]] = {}
+        for server in pb.body.servers:
+            addrs: list[tuple[str, int]] = []
+            if self._client.using_ipv6:
+                addrs.extend((v6.ip, v6.port) for v6 in server.v6_addr)
+            addrs.extend((v4.ip, v4.port) for v4 in server.v4_addr)
+            session_addrs[server.service_type] = addrs
+
         self._session_sig = pb.body.sig_session
         self._session_key = pb.body.sig_key
-        for iplist in pb.body.servers:
-            if self._client.using_ipv6:
-                for v6 in iplist.v6_addr:
-                    self._session_addr_list.append((v6.ip, v6.port))
-            for v4 in iplist.v4_addr:
-                self._session_addr_list.append((v4.ip, v4.port))
+        self._session_addrs = session_addrs
+
+    def _upload_addrs(self) -> list[tuple[str, int]]:
+        return self._session_addrs.get(1, [])
 
     @classmethod
     def _down_url(cls, info: DownloadRsp) -> str:
@@ -115,7 +122,7 @@ class HighWaySession:
         data_app_id: int | None = None,
     ) -> bytes | None:
         if not addrs:
-            addrs = self._session_addr_list
+            addrs = self._upload_addrs()
         if self._use_optimum and len(addrs) > 1:
             servers = await sort_servers_by_latency(addrs)
             if not servers:
@@ -218,7 +225,7 @@ class HighWaySession:
                 bc += 1
 
     async def upload_avatar(self, image: BinaryIO):
-        if not self._session_addr_list:
+        if not self._upload_addrs():
             await self._get_bdh_session()
         if not self._session_sig:
             raise ConnectionError("session sig not found, try again later")
@@ -227,12 +234,11 @@ class HighWaySession:
             cmd_id=90,
             ticket=self._session_sig,
             ext=b"",
-            addrs=self._session_addr_list,
             data_app_id=self._client.app_info.app_id,
         )
 
     async def upload_image(self, file: BinaryIO, gid=0, uid="", biz_type=0, summary: str | None = None) -> Image:
-        if not self._session_addr_list:
+        if not self._upload_addrs():
             await self._get_bdh_session()
         biz_type = 1 if biz_type == 1 else 0
         if summary is None:
@@ -284,7 +290,6 @@ class HighWaySession:
                 cmd_id=1004 if gid else 1003,
                 ticket=self._session_sig,
                 ext=ext,
-                addrs=self._session_addr_list,
                 bs=1048576,
             )
         w, h = info.width, info.height
@@ -337,7 +342,7 @@ class HighWaySession:
         return f"https://{body.info.domain}{body.info.url_path}{body.rkey}"
 
     async def upload_voice(self, file: BinaryIO, gid=0, uid="") -> Audio:
-        if not self._session_addr_list:
+        if not self._upload_addrs():
             await self._get_bdh_session()
         fmd5, fsha1, fl = calc_file_hash_and_length(file)
         info = decoder_audio.decode(file)
@@ -378,7 +383,6 @@ class HighWaySession:
                 cmd_id=1008 if gid else 1007,
                 ticket=self._session_sig,
                 ext=ext,
-                addrs=self._session_addr_list,
                 bs=1048576,
             )
 
@@ -404,7 +408,7 @@ class HighWaySession:
         )
 
     async def get_audio_down_url(self, file_key_or_audio: str | Audio, gid: int = 0, uid: str = "") -> str:
-        if not self._session_addr_list:
+        if not self._session_addrs:
             await self._get_bdh_session()
 
         audio_file_key = file_key_or_audio.file_key if isinstance(file_key_or_audio, Audio) else file_key_or_audio
@@ -433,7 +437,7 @@ class HighWaySession:
         return BytesIO(http.decompressed_body)
 
     async def upload_video(self, file: BinaryIO, gid=0, uid="", thumb: BinaryIO | None = None) -> Video:
-        if not self._session_addr_list:
+        if not self._upload_addrs():
             await self._get_bdh_session()
         video_info = probe_video(file)
         if thumb is None:
@@ -504,7 +508,6 @@ class HighWaySession:
                     cmd_id=1006 if gid else 1002,
                     ticket=session_sig,
                     ext=ext,
-                    addrs=self._session_addr_list,
                     bs=1048576,
                 )
 
@@ -525,7 +528,7 @@ class HighWaySession:
         )
 
     async def get_video_url(self, node: IndexNode, gid: int = 0, uid: str = "") -> str:
-        if not self._session_addr_list:
+        if not self._session_addrs:
             await self._get_bdh_session()
         ret = NTV2RichMediaResp.decode(
             (
@@ -539,7 +542,7 @@ class HighWaySession:
         return self._down_url(ret.download)
 
     async def upload_private_file(self, file: BinaryIO, uid: str, file_name: str = "") -> File:
-        if not self._session_addr_list:
+        if not self._upload_addrs():
             await self._get_bdh_session()
         if not file_name:
             file_name = getattr(file, "name", "") or ""
@@ -585,7 +588,6 @@ class HighWaySession:
                 cmd_id=95,
                 ticket=session_sig,
                 ext=ext,
-                addrs=self._session_addr_list,
             )
 
         return File(
@@ -601,7 +603,7 @@ class HighWaySession:
     async def upload_group_file(
         self, file: BinaryIO, grp_id: int, target_directory: str = "/", file_name: str = ""
     ) -> File:
-        if not self._session_addr_list:
+        if not self._upload_addrs():
             await self._get_bdh_session()
         if not file_name:
             file_name = getattr(file, "name", "") or ""
@@ -658,7 +660,6 @@ class HighWaySession:
                 cmd_id=71,
                 ticket=session_sig,
                 ext=ext,
-                addrs=self._session_addr_list,
             )
 
         return File(
