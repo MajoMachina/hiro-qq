@@ -66,6 +66,7 @@ class HighWaySession:
         self._session_sig: bytes | None = None
         self._session_key: bytes | None = None
         self._session_addrs: dict[int, list[tuple[str, int]]] = {}
+        self._optimum_upload_addrs: list[tuple[str, int]] | None = None
         self._sequence = 0
         self._flash_transfer = FlashTransferContext(self.logger)
 
@@ -93,6 +94,7 @@ class HighWaySession:
         self._session_sig = pb.body.sig_session
         self._session_key = pb.body.sig_key
         self._session_addrs = session_addrs
+        self._optimum_upload_addrs = None
 
     def _upload_addrs(self) -> list[tuple[str, int]]:
         return self._session_addrs.get(1, [])
@@ -120,14 +122,31 @@ class HighWaySession:
         addrs: list[tuple[str, int]] | None = None,
         bs=65535,
         data_app_id: int | None = None,
+        file_md5: bytes | None = None,
+        file_size: int | None = None,
     ) -> bytes | None:
+        use_default_addrs = not addrs
         if not addrs:
             addrs = self._upload_addrs()
-        if self._use_optimum and len(addrs) > 1:
-            servers = await sort_servers_by_latency(addrs)
-            if not servers:
-                raise ConnectionError("cannot upload, all server failure")
-            addrs = [(host, port) for _, host, port in servers]
+        if file_md5 is None or file_size is None:
+            file_md5, _, file_size = calc_file_hash_and_length(*files)
+        if self._use_optimum:
+            if use_default_addrs:
+                if self._optimum_upload_addrs is None:
+                    if len(addrs) > 1:
+                        servers = await sort_servers_by_latency(addrs)
+                        if not servers:
+                            raise ConnectionError("cannot upload, all server failure")
+                        addrs = [(host, port) for _, host, port in servers]
+                    self._optimum_upload_addrs = addrs
+                addrs = self._optimum_upload_addrs
+            elif len(addrs) > 1:
+                servers = await sort_servers_by_latency(addrs)
+                if not servers:
+                    raise ConnectionError("cannot upload, all server failure")
+                addrs = [(host, port) for _, host, port in servers]
+
+        if self._use_optimum and addrs:
             self.logger.info(f"using optimum upload server {addrs[0][0]}:{addrs[0][1]}")
         for addr in addrs:
             try:
@@ -141,12 +160,16 @@ class HighWaySession:
                         ext,
                         block_size=bs,
                         data_app_id=data_app_id,
+                        file_md5=file_md5,
+                        file_size=file_size,
                     )
                 )
                 self.logger.info("upload complete, use %.2fms" % (sec * 1000))
                 return data
             except asyncio.TimeoutError:
                 self.logger.error(f"server {addr[0]}:{addr[1]} timeout")
+                if use_default_addrs:
+                    self._optimum_upload_addrs = None
                 continue
             finally:
                 for f in files:
@@ -165,8 +188,9 @@ class HighWaySession:
         *,
         block_size=65535,
         data_app_id: int | None = None,
+        file_md5: bytes,
+        file_size: int,
     ) -> bytes | None:
-        fmd5, _, fl = calc_file_hash_and_length(*files)
         bc = 0
         total_transfer = 0
         response_ext = ext
@@ -191,9 +215,9 @@ class HighWaySession:
                     seq=self._next_sequence(),
                     cmd=cmd,
                     cmd_id=cmd_id,
-                    file_size=fl,
+                    file_size=file_size,
                     file_offset=total_transfer,
-                    file_md5=fmd5,
+                    file_md5=file_md5,
                     blk_size=len(bl),
                     blk_md5=md5(bl).digest(),
                     ticket=ticket,
@@ -204,7 +228,7 @@ class HighWaySession:
                     ext_info=ext or b"",
                 ).encode()
 
-                session.header["Connection"] = "close" if total_transfer + len(bl) >= fl else "keep-alive"
+                session.header["Connection"] = "close" if total_transfer + len(bl) >= file_size else "keep-alive"
                 rsp_http = await session.send_request(
                     "POST",
                     f"/cgi-bin/httpconn?htcmd=0x6FF0087&uin={self._client.uin}",
@@ -291,6 +315,8 @@ class HighWaySession:
                 ticket=self._session_sig,
                 ext=ext,
                 bs=1048576,
+                file_md5=fmd5,
+                file_size=fl,
             )
         w, h = info.width, info.height
         node = ret.upload.msg_info.body[0].index
@@ -384,6 +410,8 @@ class HighWaySession:
                 ticket=self._session_sig,
                 ext=ext,
                 bs=1048576,
+                file_md5=fmd5,
+                file_size=fl,
             )
 
         compat = proto_decode(ret.upload.compat_qmsg, 0).into(4, bytes)
@@ -509,6 +537,8 @@ class HighWaySession:
                     ticket=session_sig,
                     ext=ext,
                     bs=1048576,
+                    file_md5=tmd5,
+                    file_size=tl,
                 )
 
         compat = VideoFile.decode(ret.upload.compat_qmsg) if ret.upload.compat_qmsg else None
@@ -588,6 +618,8 @@ class HighWaySession:
                 cmd_id=95,
                 ticket=session_sig,
                 ext=ext,
+                file_md5=fmd5,
+                file_size=fl,
             )
 
         return File(
@@ -660,6 +692,8 @@ class HighWaySession:
                 cmd_id=71,
                 ticket=session_sig,
                 ext=ext,
+                file_md5=fmd5,
+                file_size=fl,
             )
 
         return File(
