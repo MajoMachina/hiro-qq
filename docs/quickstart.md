@@ -1,37 +1,27 @@
 # 快速开始
 
-本章从空目录开始，完成安装、登录并运行一个可以回复消息的 QQ 机器人。
-
 ## 准备环境
 
-需要安装：
+- Python >= 3.10
+- `uv` 或 `pip`
+- 手机 QQ（扫码 / 安全验证用）
+- 可用的 QQ 签名服务地址和 token
 
-- Python 3.10 或更高版本。
-- `uv`，也可以直接使用 `pip`。
-- 手机 QQ，用于扫码或处理安全验证。
-- 可用的 QQ 签名服务地址和访问令牌。
-
-## 安装依赖
-
-已有 Python 项目时可以添加依赖：
+## 安装
 
 ```shell
 uv add hiro-qq
-```
-
-或者：
-
-```shell
+# 或
 pip install hiro-qq
 ```
 
-直接修改本仓库时，在仓库根目录同步全部开发依赖：
+想直接改本仓库的话，在根目录同步全部依赖：
 
 ```shell
 uv sync --all-groups --all-extras
 ```
 
-## 运行第一个机器人
+## 跑一个最小示例
 
 新建 `bot.py`：
 
@@ -70,7 +60,7 @@ if __name__ == "__main__":
     bot.launch()
 ```
 
-填写账号和签名地址后运行：
+填上 QQ 号和签名地址后运行：
 
 ```shell
 QQ_UIN=123456789 \
@@ -78,19 +68,11 @@ QQ_SIGN_URL='https://YOUR_TOKEN@sign.example.com/api/sign/sec-sign' \
 uv run python bot.py
 ```
 
-使用 `pip` 环境时，将最后一行换成：
+不用 `uv` 的话直接 `python bot.py`。首次启动会打印二维码，扫完登录成功后发 `ping` 就会回 `pong`。
 
-```shell
-python bot.py
-```
+## 接进已有的事件循环
 
-首次启动会显示二维码。扫码完成后，控制台会输出登录和注册信息。此时在群里或私聊中发送 `ping`，机器人会回复
-`pong`。
-
-## 使用现有事件循环
-
-`Hiro.launch()` 会调用 `asyncio.run()`，适合直接作为程序入口。如果机器人需要和已有的异步服务一起运行，
-改为等待 `Hiro.run()`：
+`Hiro.launch()` 内部直接调了 `asyncio.run()`。如果已经有自己的异步服务或任务调度，直接 `await bot.run()` 就行：
 
 ```python
 import asyncio
@@ -104,20 +86,16 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-也可以把 `bot.run()` 放进现有的任务管理器中。
-
 ## 登录文件
 
-默认情况下，登录过程会在当前工作目录生成两个文件：
+默认会在当前工作目录生成两个文件：
 
 | 文件 | 内容 |
 |------|------|
-| `device.json` | 设备标识和 Android 设备信息 |
-| `sig.bin` | 登录票据、序列号和会话状态 |
+| `device.json` | 设备标识与 Android 设备信息 |
+| `sig.bin` | 登录票据、序列号与会话状态 |
 
-两个文件都应当视为账号凭据，不要提交到 Git，也不要发给他人。仓库的 `.gitignore` 已经忽略它们。
-
-需要更换保存位置时，可以在创建 `Hiro` 时指定：
+这两个文件含账号登录态，别提交到 Git，也别发给别人（`.gitignore` 已经忽略了）。不同账号记得分开路径：
 
 ```python
 bot = Hiro(
@@ -128,12 +106,11 @@ bot = Hiro(
 )
 ```
 
-不同 QQ 账号应使用不同的登录文件。首次登录成功后，后续启动会尝试复用 `sig.bin` 中的会话；会话失效时，
-Hiro QQ 会回到扫码或密码登录流程。
+后续启动会优先复用 `sig.bin` 里的会话；失效了会回到扫码或密码登录。
 
 ## 日志
 
-不安装额外日志组件时，Hiro QQ 使用 Python 标准库输出日志。安装 `loguru` 可选依赖后，可以启用带颜色的日志：
+默认走 Python 标准库 `logging`（默认级别 `INFO`）。装了 `loguru` 可选依赖可以换成带颜色的输出：
 
 ```shell
 uv add 'hiro-qq[loguru]'
@@ -150,12 +127,11 @@ bot = Hiro(
 bot.log.set_level("DEBUG")
 ```
 
-常用日志级别包括 `DEBUG`、`INFO`、`WARNING`、`ERROR` 和 `CRITICAL`。开发协议功能时使用 `DEBUG`，
-长期运行通常使用 `INFO`。
+级别就是标准的 `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`。
 
-## 下一步
+## 往下看
 
-- 需要密码登录、Android 协议或自定义签名时，阅读[登录与会话](login.md)。
-- 想知道有哪些事件和字段时，阅读[事件](events.md)。
-- 需要发送图片、文件或合并转发时，阅读[消息](messages.md)。
-- 想查询群成员、管理群聊或获取消息历史时，阅读[接口](api.md)。
+- 密码登录、Android 协议、签名和验证码：[登录与会话](login.md)
+- 事件与字段：[事件](events.md)
+- 图片、文件、引用与合并转发：[消息](messages.md)
+- 群管理、查询与凭据接口：[接口](api.md)

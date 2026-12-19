@@ -1,9 +1,6 @@
 # 登录与会话
 
-登录由 `Hiro` 负责准备设备信息、协议参数、签名器、验证码处理和会话保存。业务代码只需要选择协议并提供
-签名服务，然后启动机器人。
-
-## 最简登录
+## 最简示例
 
 ```python
 from hiro import Hiro
@@ -17,46 +14,36 @@ bot = Hiro(
 bot.launch()
 ```
 
-首次运行时没有本地会话，Hiro QQ 会打印二维码。扫码成功后生成 `device.json` 和 `sig.bin`。再次运行时，
-只要会话仍然有效，就会直接进入在线状态。
+没有本地会话时，首次启动会打印二维码；扫码成功后生成 `device.json` 和 `sig.bin`，下次只要票据没失效就直接上线。
 
 ## 协议类型
 
-`protocol` 用于选择内置的客户端参数：
+`protocol` 选内置的客户端参数：
 
 | 取值 | 说明 |
 |------|------|
-| `linux` | 默认值，使用 Linux QQ 参数 |
-| `windows` | 使用 Windows QQ 参数 |
-| `macos` | 使用 macOS QQ 参数 |
-| `android_phone` | 使用 Android 手机 QQ 9.1.60 参数 |
-| `android_pad` | 使用 Android 平板 QQ 9.3.70 参数 |
-| `custom` | 从 JSON 文件读取自定义协议参数 |
+| `linux` | 默认，Linux QQ |
+| `windows` | Windows QQ |
+| `macos` | macOS QQ |
+| `android_phone` | Android 手机 QQ 9.1.60 |
+| `android_pad` | Android 平板 QQ 9.3.70 |
+| `custom` | 从 JSON 文件读取自定义参数 |
 
-PC 和 Android 协议使用不同的登录封包与签名接口。更换协议时，也要使用支持对应平台的签名服务。
-
-Android 协议使用密码登录。PC 协议既可以使用二维码，也可以使用密码。
+PC 和 Android 走的封包和签名接口不一样，换协议记得同时换签名服务。Android 只支持密码登录，PC 扫码和密码都行。
 
 ## 扫码登录
 
-不传入密码时，`Client.login()` 会请求二维码并打印到终端：
+不传密码时，`Client.login()` 会请求二维码并打印到终端；要存成图片就传 `qrcode_path`：
 
 ```python
 await client.login()
-```
-
-登录前会生成二维码图片和跳转链接。需要保存图片时传入 `qrcode_path`：
-
-```python
+# 或
 await client.login(qrcode_path="./qrcode.png")
 ```
 
-生成图片后，可以打开文件扫码。二维码登录会持续查询扫码状态，确认登录后自动完成注册。
-
 ## 密码登录
 
-`Hiro.run()` 默认调用无参数的 `Client.login()`，因此直接启动时使用扫码登录。需要密码登录时，可以覆盖
-`Hiro.login()`，把密码传给客户端：
+`Hiro.login()` 默认调无参数的 `client.login()`（也就是扫码）。要用密码登录，继承 `Hiro` 覆盖 `login()` 就行：
 
 ```python
 import os
@@ -85,36 +72,26 @@ bot = LoginHiro(
 bot.launch()
 ```
 
-这里保留了已有会话的快速注册路径。没有有效会话时，如果设置了 `QQ_PASSWORD` 就进行密码登录，
-否则保存并显示二维码。
-
-密码登录遇到图形验证码时，Hiro QQ 会把处理结果交给 `captcha_resolver`。Android 协议遇到短信验证时，
-会输出手机号和验证地址，并在终端请求短信验证码。
+有有效会话时先走 `register()`；没设 `QQ_PASSWORD` 就退回扫码。遇到图形验证码会交给 `captcha_resolver`，Android 遇到短信验证会在终端提示手机号、验证链接并等待输入短信码。
 
 ## 签名服务
 
-QQ 登录和部分消息请求需要签名。`sign_url` 是一个包含访问令牌的完整 URL，令牌写在 URL 的用户名部分：
+`sign_url` 里把 token 放在 URL 的用户名位置，库会把它拆出来放到 `Authorization: Bearer <token>` 请求头里：
 
 ```text
 https://YOUR_TOKEN@sign.example.com/api/sign/sec-sign
 ```
 
-访问令牌只应保存在环境变量或私有配置中。不要把真实地址提交到公开仓库。
+具体请求方式（见 `hiro/utils/sign.py`）：
 
-PC 协议通常传入完整的签名接口地址。Android 协议传入签名服务根地址，库会根据协议访问签名接口，并在需要时
-继续请求 `/energy` 和 `/get_tlv553`：
+- **PC 协议**：直接向 `sign_url` 发 `POST` 签名请求。
+- **Android 协议**：向 `sign_url` 发 `POST` 签名请求，并在 `sign_url` 后面分别拼 `/energy` 和 `/get_tlv553` 获取 TLV 544 / 553。
 
-```text
-https://YOUR_TOKEN@sign.example.com
-```
+签名服务接口可以参考 [Lagrange SignApiGuide](https://github.com/LagrangeDev/SignApiGuide)，但请注意，**NTQQ PC 的签名服务与 Android 不可通用**。
 
-签名服务的接口格式可以参考 [Lagrange SignApiGuide](https://github.com/LagrangeDev/SignApiGuide)，但请注意，
-**NTQQ PC 的签名服务与 Android 不可通用**。
+## 从签名服务获取 `AppInfo`
 
-## 获取 `AppInfo`
-
-部分签名服务会返回当前可用的 QQ 应用参数。把 `fetch_appinfo` 设为 `True` 后，启动时会先向签名服务查询，
-失败时使用内置参数：
+把 `fetch_appinfo=True` 打开后，启动时会向 `{sign_url}/appinfo_v2` 发 `GET` 拉一份 `AppInfo`；拉不到会自动退回内置参数，不会卡登录。
 
 ```python
 bot = Hiro(
@@ -125,11 +102,11 @@ bot = Hiro(
 )
 ```
 
-通常保持默认值 `False` 即可。签名服务升级和内置参数不一致时，再开启这项功能。
+签名服务不提供这个接口的话保持默认的 `False` 就行。
 
 ## 自定义协议
 
-内置参数不适用时，可以把 `protocol` 设为 `custom`，并使用 `custom_protocol_path` 指向自己的 JSON 文件：
+内置参数不够用时，把 `protocol` 设为 `"custom"`，用 `custom_protocol_path` 指到你的 JSON 文件：
 
 ```python
 bot = Hiro(
@@ -140,7 +117,7 @@ bot = Hiro(
 )
 ```
 
-`protocol.json` 的字段与 `AppInfo` 对应。一个 Linux 示例：
+`AppInfo.load_custom()` 同时兼容 `snake_case` 和 Lagrange 常见的 `PascalCase` 字段名。一个 `snake_case` 的 Linux 示例：
 
 ```json
 {
@@ -164,15 +141,14 @@ bot = Hiro(
 }
 ```
 
-自定义参数需要和签名服务使用的协议版本保持一致。
+记得让自定义参数和签名服务对应的版本一致。
 
 ## 自定义签名器
 
-签名逻辑运行在当前进程时，通过 `custom_sign_provider` 传入一个工厂函数。工厂函数会收到签名地址、QQ 号、
-设备 `guid` 和协议 `qua`，并返回真正的异步签名函数：
+如果想在进程内自己签名，用 `custom_sign_provider` 传一个工厂函数。运行时会依次传入 `(sign_url, uin, guid, qua)`，返回值是异步签名函数：
 
 ```python
-def make_sign_provider(sign_url: str, uin: int, guid: str, qua: str):
+def make_sign_provider(sign_url, uin: int, guid: str, qua: str):
     async def get_sign(cmd: str, seq: int, buf: bytes) -> dict:
         if cmd not in {
             "wtlogin.trans_emp",
@@ -181,17 +157,15 @@ def make_sign_provider(sign_url: str, uin: int, guid: str, qua: str):
         }:
             return {}
 
-        # 在这里计算或请求签名。
+        # 计算或请求签名
         return {
-            "sign": "签名十六进制",
-            "token": "令牌十六进制",
-            "extra": "扩展数据十六进制",
+            "sign": "<hex>",
+            "token": "<hex>",
+            "extra": "<hex>",
         }
 
     return get_sign
 ```
-
-传给 `Hiro`：
 
 ```python
 from hiro import Hiro
@@ -203,12 +177,11 @@ bot = Hiro(
 )
 ```
 
-返回空字典表示当前请求不附加签名。`sign`、`token` 和 `extra` 使用十六进制字符串。
+返回空字典表示这个包不签名；`sign`、`token`、`extra` 都是十六进制字符串。
 
 ## 验证码
 
-项目目前提供验证码服务。需要使用自己的验证码服务时，
-可以替换`captcha_service`：
+项目目前提供验证码服务。需要使用自己的验证码服务时，可以替换 `captcha_service`：
 
 ```python
 bot = Hiro(
@@ -218,7 +191,7 @@ bot = Hiro(
 )
 ```
 
-也可以直接提供异步解析函数：
+也可以直接传异步解析函数（优先级高于 `captcha_service`），返回 `(ticket, rand_str)`：
 
 ```python
 async def resolve_captcha(url: str) -> tuple[str, str]:
@@ -234,18 +207,16 @@ bot = Hiro(
 )
 ```
 
-解析函数返回 `(ticket, rand_str)`。传入 `captcha_resolver` 后优先使用它；传入
-`captcha_service=None` 可以关闭内置在线服务，此时未提供解析函数会在终端请求输入。
+传 `captcha_service=None` 且不提供 `captcha_resolver` 时，会退回到终端手动输入。
 
 ## 网络选项
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | `use_ipv6` | `True` | 是否允许 IPv6 |
-| `use_optimum` | `False` | 是否启用优化网络连接 |
+| `use_optimum` | `False` | 是否启用最优服务器选择 |
 
-网络无法连接时，可以先设置 `use_ipv6=False`。`use_optimum=True` 会尝试更快的连接方式，
-这在海外服务器上常常有较大帮助。
+连不上时可以先试 `use_ipv6=False`。海外机器开 `use_optimum=True` 通常会好不少：
 
 ```python
 bot = Hiro(
@@ -258,7 +229,7 @@ bot = Hiro(
 
 ## 登录回调
 
-登录和注册完成后会触发 `ClientOnline`。断线时会触发 `ClientOffline`，被服务器踢下线时触发 `ServerKick`：
+常用服务事件：`ClientOnline`（上线）、`ClientOffline`（断线）、`ServerKick`（被踢下线）：
 
 ```python
 from hiro.client.events.service import ClientOffline, ClientOnline, ServerKick
@@ -274,7 +245,7 @@ async def on_offline(client, event: ClientOffline) -> None:
 
 
 async def on_kick(client, event: ServerKick) -> None:
-    print(f"被服务器踢下线：{event.title} {event.tips}")
+    print(f"被踢下线：{event.title} {event.tips}")
     await client.stop()
 
 

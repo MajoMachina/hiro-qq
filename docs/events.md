@@ -1,10 +1,8 @@
 # 事件
 
-事件是机器人接收 QQ 动态的入口。业务代码按事件类型订阅异步处理器，处理器收到当前客户端和事件对象。
-
 ## 订阅事件
 
-处理器必须接收两个参数：
+在 `bot.launch()` 或 `await bot.run()` 之前用 `bot.subscribe()` 绑定异步处理器。处理器固定接收 `(client, event)` 两个参数：
 
 ```python
 from hiro.client.client import Client
@@ -18,16 +16,11 @@ async def handle_group_message(client: Client, event: GroupMessage) -> None:
 bot.subscribe(GroupMessage, handle_group_message)
 ```
 
-`bot` 是 `Hiro` 实例。事件订阅需要在 `bot.launch()` 或 `await bot.run()` 之前完成。
-
-事件处理器会作为独立任务执行，因此可以安全地等待网络请求。一个事件类型对应一个处理器；发送消息、查询成员等
-操作直接使用处理器收到的 `client`。
+每种事件类型对应一个处理器，派发时作为独立任务执行，直接 `await client.*` 就行。
 
 ## 消息事件
 
-### 群消息
-
-`GroupMessage` 表示群聊中的新消息：
+### 群消息（`GroupMessage`）
 
 ```python
 from hiro.client.events.group import GroupMessage
@@ -50,19 +43,17 @@ async def repeat_group_message(client: Client, event: GroupMessage) -> None:
 | `grp_name` | `str` | 群名称 |
 | `uin` | `int` | 发送者 QQ 号 |
 | `uid` | `str` | 发送者 UID |
-| `nickname` | `str` | 发送者群名片或昵称 |
-| `msg` | `str` | 由消息段整理出的文本 |
+| `nickname` | `str` | 群名片或昵称 |
+| `msg` | `str` | 拼出来的纯文本 |
 | `msg_chain` | `list[Element]` | 原始消息段列表 |
-| `seq` | `int` | 群消息序号 |
-| `time` | `int` | 消息时间戳 |
+| `seq` | `int` | 消息序号 |
+| `time` | `int` | 时间戳 |
 | `rand` | `int` | 消息随机值 |
-| `is_bot` | `bool` | 发送者是否为机器人 |
+| `is_bot` | `bool` | 是否来自机器人 |
 
-`event.msg` 适合做命令匹配。处理图片、引用、文件等复杂内容时，请遍历 `event.msg_chain`，详见[消息](messages.md)。
+做命令匹配直接看 `event.msg`；图片、引用、文件这些要遍历 `event.msg_chain`（见 [消息](messages.md)）。
 
-### 好友消息
-
-`FriendMessage` 表示好友私聊中的新消息：
+### 好友消息（`FriendMessage`）
 
 ```python
 from hiro.client.events.friend import FriendMessage
@@ -79,7 +70,7 @@ async def answer_friend(client: Client, event: FriendMessage) -> None:
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `from_uin` | `int` | 发送者 QQ 号 |
-| `from_uid` | `str` | 发送者 UID，回复私聊消息时使用 |
+| `from_uid` | `str` | 发送者 UID（回复私聊时用这个） |
 | `to_uin` | `int` | 接收者 QQ 号 |
 | `to_uid` | `str` | 接收者 UID |
 | `msg` | `str` | 文本内容 |
@@ -87,11 +78,9 @@ async def answer_friend(client: Client, event: FriendMessage) -> None:
 | `seq` | `int` | 私聊消息序号 |
 | `client_seq` | `int` | 发送端消息序号 |
 | `rand` | `int` | 消息随机值 |
-| `timestamp` | `int` | 消息时间戳 |
+| `timestamp` | `int` | 时间戳 |
 
 ## 群事件
-
-群事件按业务场景分为成员变化、权限变化、消息互动和群资料变化：
 
 | 事件 | 常用字段 | 说明 |
 |------|----------|------|
@@ -100,50 +89,24 @@ async def answer_friend(client: Client, event: FriendMessage) -> None:
 | `GroupSign` | `grp_id`、`uin`、`nickname` | 群打卡 |
 | `GroupMuteMember` | `grp_id`、`operator_uid`、`target_uid`、`duration` | 群禁言变化 |
 | `GroupMemberJoinRequest` | `grp_id`、`uid`、`invitor_uid`、`answer` | 入群申请 |
-| `GroupAdminChange` | `grp_id`、`uid`、`is_set` | 管理员设置或取消 |
+| `GroupAdminChange` | `grp_id`、`uid`、`is_set` | 管理员变更 |
 | `GroupMemberJoined` | `grp_id`、`uid`、`join_type`、`operator_uid` | 成员加入 |
-| `GroupMemberQuit` | `grp_id`、`uin`、`uid`、`exit_type` | 成员离开；可用 `is_kicked` 判断是否被踢 |
-| `GroupMemberGotSpecialTitle` | `grp_id`、`member_uin`、`special_title` | 成员获得专属头衔 |
-| `GroupNameChanged` | `grp_id`、`name_new`、`operator_uid` | 群名称变化 |
-| `GroupReaction` | `grp_id`、`uid`、`seq`、`emoji_id` | 群消息表情回应 |
+| `GroupMemberQuit` | `grp_id`、`uin`、`uid`、`exit_type` | 成员离开（可用 `is_kicked` 判断是否被踢） |
+| `GroupMemberGotSpecialTitle` | `grp_id`、`member_uin`、`special_title` | 获得专属头衔 |
+| `GroupNameChanged` | `grp_id`、`name_new`、`operator_uid` | 群名变更 |
+| `GroupReaction` | `grp_id`、`uid`、`seq`、`emoji_id` | 群表情回应 |
 | `GroupAlbumUpdate` | `grp_id`、`image_id`、`timestamp` | 群相册更新 |
 | `GroupInvite` | `grp_id`、`invitor_uid` | 群邀请 |
-| `GroupMemberJoinedByInvite` | `grp_id`、`invitor_uin`、`uin` | 成员通过邀请加入 |
-| `GroupSelfJoined` | `grp_id`、`op_uid` | 机器人加入群聊 |
-| `GroupSelfRequireReject` | `grp_id`、`message` | 机器人入群申请被拒绝 |
+| `GroupMemberJoinedByInvite` | `grp_id`、`invitor_uin`、`uin` | 通过邀请入群 |
+| `GroupSelfJoined` | `grp_id`、`op_uid` | 机器人入群 |
+| `GroupSelfRequireReject` | `grp_id`、`message` | 机器人入群申请被拒 |
 | `GroupBotAdded` | `grp_id`、`bot_uid` | 群内添加机器人 |
 | `GroupBotJoined` | `grp_id`、`opqq_uin`、`nick_name`、`robot_name` | 机器人加入群聊 |
-| `BotGrayTip` | `grp_id`、`content` | 机器人相关群灰条消息 |
+| `BotGrayTip` | `grp_id`、`content` | 机器人相关灰条消息 |
 
-导入路径：
+均从 `hiro.client.events.group` 导入。
 
-```python
-from hiro.client.events.group import (
-    BotGrayTip,
-    GroupAdminChange,
-    GroupAlbumUpdate,
-    GroupBotAdded,
-    GroupBotJoined,
-    GroupInvite,
-    GroupMemberGotSpecialTitle,
-    GroupMemberJoinRequest,
-    GroupMemberJoined,
-    GroupMemberJoinedByInvite,
-    GroupMemberQuit,
-    GroupMuteMember,
-    GroupNameChanged,
-    GroupNudge,
-    GroupReaction,
-    GroupRecall,
-    GroupSelfJoined,
-    GroupSelfRequireReject,
-    GroupSign,
-)
-```
-
-### 处理表情回应
-
-`GroupReaction` 同时提供来源消息序号和回应状态：
+### 表情回应
 
 ```python
 from hiro.client.events.group import GroupReaction
@@ -154,9 +117,7 @@ async def handle_reaction(client: Client, event: GroupReaction) -> None:
     print(f"群 {event.grp_id} 的消息 {event.seq} {action}了表情 {event.emoji_id}，当前数量：{event.emoji_count}")
 ```
 
-### 处理入群申请
-
-先读取事件中的申请信息，再把申请序号传给群申请接口：
+### 入群申请
 
 ```python
 from hiro.client.events.group import GroupMemberJoinRequest
@@ -166,9 +127,11 @@ async def handle_join_request(client: Client, event: GroupMemberJoinRequest) -> 
     print(f"{event.uid} 申请加入 {event.grp_id}：{event.answer or '无验证信息'}")
 ```
 
-群申请和好友申请的处理接口见[接口](api.md)。
+审批申请用的接口见 [接口](api.md)。
 
 ## 好友事件
+
+均从 `hiro.client.events.friend` 导入：
 
 | 事件 | 常用字段 | 说明 |
 |------|----------|------|
@@ -189,19 +152,18 @@ async def handle_friend_request(client: Client, event: FriendRequest) -> None:
 
 ## 服务事件
 
+均从 `hiro.client.events.service` 导入：
+
 | 事件 | 常用字段 | 说明 |
 |------|----------|------|
 | `ClientOnline` | 无 | 登录并注册成功 |
 | `ClientOffline` | `recoverable` | 客户端离线 |
-| `ServerKick` | `title`、`tips` | 当前账号被服务器踢下线 |
-| `OtherClientInfo` | `clients` | 其他在线设备 |
+| `ServerKick` | `title`、`tips` | 被服务器踢下线 |
+| `OtherClientInfo` | `clients` | 其他在线设备（每项含 `sub_id`、`os_name`、`device_name`） |
 
-`OtherClientInfo.clients` 中每一项包含 `sub_id`、`os_name` 和 `device_name`。连接状态处理示例见
-[登录与会话](login.md#登录回调)。
+处理示例见 [登录与会话](login.md#登录回调)。
 
 ## 遍历消息段
-
-文本命令可以使用 `event.msg`，需要检查图片、文件或合并转发时遍历消息段：
 
 ```python
 from hiro.client.message.elems import File, Image
@@ -215,4 +177,4 @@ async def inspect_group_message(client: Client, event: GroupMessage) -> None:
             print("收到文件：", elem.file_name)
 ```
 
-每种消息段能够提供的信息见[消息](messages.md#消息段类型)。
+全部消息段类型见 [消息](messages.md#消息段类型)。
