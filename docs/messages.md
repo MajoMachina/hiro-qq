@@ -210,7 +210,7 @@ for elem in event.msg_chain:
 ## 读取与撤回
 
 ```python
-messages = await client.get_grp_msg(group_id, seq)              # 单条
+messages = await client.get_grp_msg(group_id, seq)  # 单条
 messages = await client.get_grp_msg(group_id, start_seq, end_seq)  # 区间
 messages = await client.get_friend_msg(user_uid, seq)
 
@@ -226,8 +226,8 @@ await client.recall_friend_msg(user_uid, seq)
 await client.send_grp_reaction(group_id, seq, "👍")
 await client.send_grp_reaction(group_id, seq, "👍", is_cancel=True)
 
-await client.send_nudge(target_uin)                  # 戳好友
-await client.send_nudge(target_uin, grp_id=group_id) # 戳群成员
+await client.send_nudge(target_uin)  # 戳好友
+await client.send_nudge(target_uin, grp_id=group_id)  # 戳群成员
 ```
 
 `send_grp_reaction` 的 `content` 可以是单个 emoji 字符，也可以是 QQ 表情编号。
