@@ -1,1 +1,1 @@
-@AGENTS.md
+Please refer to @AGENTS.md before any actions.
