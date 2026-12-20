@@ -9,24 +9,54 @@ _logger = log.fork("network")
 
 async def probe_server(host: str, port: int, timeout: float = 1) -> float | None:
     start = time.monotonic()
+    writer: asyncio.StreamWriter | None = None
     try:
         _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
-        latency = time.monotonic() - start
-        writer.close()
-        await writer.wait_closed()
-        return latency
+        return time.monotonic() - start
     except (OSError, asyncio.TimeoutError):
         return None
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except (OSError, asyncio.CancelledError):
+                pass
 
 
 async def sort_servers_by_latency(
-    candidates: list[tuple[str, int]], timeout: float = 1
+    candidates: list[tuple[str, int]], timeout: float = 1, grace_period: float = 0.1
 ) -> list[tuple[float, str, int]]:
-    latencies = await asyncio.gather(*(probe_server(host, port, timeout) for host, port in candidates))
-    sorted_servers = sorted(
-        ((latency, host, port) for (host, port), latency in zip(candidates, latencies) if latency is not None),
-        key=lambda server: server[0],
-    )
+    if not candidates:
+        return []
+
+    task_map = {asyncio.create_task(probe_server(host, port, timeout)): (host, port) for host, port in candidates}
+    pending: set[asyncio.Task[float | None]] = set(task_map)
+    results: list[tuple[float, str, int]] = []
+    deadline = time.monotonic() + timeout
+
+    try:
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, pending = await asyncio.wait(pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+            if not done:
+                break
+            for task in done:
+                latency = task.result()
+                if latency is not None:
+                    host, port = task_map[task]
+                    if not results:
+                        deadline = min(deadline, time.monotonic() + grace_period)
+                    results.append((latency, host, port))
+    finally:
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    sorted_servers = sorted(results, key=lambda server: server[0])
     for latency, host, _ in sorted_servers:
         _logger.debug(f"server: {host} latency: {latency * 1000:.0f}ms")
     return sorted_servers

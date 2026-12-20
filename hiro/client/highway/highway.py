@@ -67,12 +67,34 @@ class HighWaySession:
         self._session_key: bytes | None = None
         self._session_addrs: dict[int, list[tuple[str, int]]] = {}
         self._optimum_upload_addrs: list[tuple[str, int]] | None = None
+        self._bdh_session_lock = asyncio.Lock()
+        self._optimum_addrs_lock = asyncio.Lock()
         self._sequence = 0
         self._flash_transfer = FlashTransferContext(self.logger)
 
     def _next_sequence(self) -> int:
         self._sequence = 0 if self._sequence >= 100000 else self._sequence + 1
         return self._sequence
+
+    async def _ensure_bdh_session(self) -> None:
+        if self._upload_addrs():
+            return
+        async with self._bdh_session_lock:
+            if not self._upload_addrs():
+                await self._get_bdh_session()
+
+    async def _get_optimum_upload_addrs(self, addrs: list[tuple[str, int]]) -> list[tuple[str, int]]:
+        if self._optimum_upload_addrs is not None:
+            return self._optimum_upload_addrs
+        async with self._optimum_addrs_lock:
+            if self._optimum_upload_addrs is None:
+                if len(addrs) > 1:
+                    servers = await sort_servers_by_latency(addrs)
+                    if not servers:
+                        raise ConnectionError("cannot upload, all server failure")
+                    addrs = [(host, port) for _, host, port in servers]
+                self._optimum_upload_addrs = addrs
+            return self._optimum_upload_addrs
 
     async def _get_bdh_session(self):
         rsp = await self._client.send_uni_packet(
@@ -132,14 +154,7 @@ class HighWaySession:
             file_md5, _, file_size = calc_file_hash_and_length(*files)
         if self._use_optimum:
             if use_default_addrs:
-                if self._optimum_upload_addrs is None:
-                    if len(addrs) > 1:
-                        servers = await sort_servers_by_latency(addrs)
-                        if not servers:
-                            raise ConnectionError("cannot upload, all server failure")
-                        addrs = [(host, port) for _, host, port in servers]
-                    self._optimum_upload_addrs = addrs
-                addrs = self._optimum_upload_addrs
+                addrs = await self._get_optimum_upload_addrs(addrs)
             elif len(addrs) > 1:
                 servers = await sort_servers_by_latency(addrs)
                 if not servers:
@@ -201,6 +216,7 @@ class HighWaySession:
                 "Accept-Encoding": "identity",
                 "User-Agent": "Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2)",
             },
+            timeout=30,
         ) as session:
             while True:
                 bl = current_file.read(block_size)
@@ -210,6 +226,7 @@ class HighWaySession:
                     current_file = files.pop(0)
                     continue
 
+                blk_md5 = file_md5 if total_transfer == 0 and len(bl) == file_size else md5(bl).digest()
                 head = encode_highway_head(
                     uin=self._client.uin,
                     seq=self._next_sequence(),
@@ -219,7 +236,7 @@ class HighWaySession:
                     file_offset=total_transfer,
                     file_md5=file_md5,
                     blk_size=len(bl),
-                    blk_md5=md5(bl).digest(),
+                    blk_md5=blk_md5,
                     ticket=ticket,
                     tgt=self._client._sig.tgt,
                     app_id=self._client.app_info.app_id,
@@ -233,10 +250,11 @@ class HighWaySession:
                     "POST",
                     f"/cgi-bin/httpconn?htcmd=0x6FF0087&uin={self._client.uin}",
                     write_frame(head, bl),
+                    conn_timeout=5,
                 )
                 total_transfer += len(bl)
 
-                resp, data = read_frame(BytesIO(rsp_http.decompressed_body))
+                resp, data = read_frame(rsp_http.decompressed_body)
                 if resp.err_code:
                     raise ConnectionError(resp.err_code, "upload error", resp)
                 elif resp and ext:
@@ -249,8 +267,7 @@ class HighWaySession:
                 bc += 1
 
     async def upload_avatar(self, image: BinaryIO):
-        if not self._upload_addrs():
-            await self._get_bdh_session()
+        await self._ensure_bdh_session()
         if not self._session_sig:
             raise ConnectionError("session sig not found, try again later")
         await self.upload_controller(
@@ -262,8 +279,6 @@ class HighWaySession:
         )
 
     async def upload_image(self, file: BinaryIO, gid=0, uid="", biz_type=0, summary: str | None = None) -> Image:
-        if not self._upload_addrs():
-            await self._get_bdh_session()
         biz_type = 1 if biz_type == 1 else 0
         if summary is None:
             summary = "[动画表情]" if biz_type == 1 else "[图片]"
@@ -271,25 +286,26 @@ class HighWaySession:
         info = decoder_img.decode(file)
         self.logger.debug(f"image type: {info.pic_type.name}({info.width}*{info.height})")
 
-        ret = NTV2RichMediaResp.decode(
-            (
-                await self._client.send_oidb_svc(
-                    0x11C4 if gid else 0x11C5,
-                    100,
-                    encode_upload_img_req(
-                        gid,
-                        uid,
-                        fmd5,
-                        fsha1,
-                        fl,
-                        info,
-                        summary=summary,
-                        biz_type=biz_type,
-                    ).encode(),
-                    reserved=1,
-                )
-            ).data
+        oidb_req = self._client.send_oidb_svc(
+            0x11C4 if gid else 0x11C5,
+            100,
+            encode_upload_img_req(
+                gid,
+                uid,
+                fmd5,
+                fsha1,
+                fl,
+                info,
+                summary=summary,
+                biz_type=biz_type,
+            ).encode(),
+            reserved=1,
         )
+        if self._upload_addrs():
+            oidb_rsp = await oidb_req
+        else:
+            oidb_rsp, _ = await asyncio.gather(oidb_req, self._ensure_bdh_session())
+        ret = NTV2RichMediaResp.decode(oidb_rsp.data)
         if ret.rsp_head.ret_code != 0:
             raise ConnectionError(ret.rsp_head.ret_code, ret.rsp_head.msg)
         if not ret.upload:
@@ -368,8 +384,7 @@ class HighWaySession:
         return f"https://{body.info.domain}{body.info.url_path}{body.rkey}"
 
     async def upload_voice(self, file: BinaryIO, gid=0, uid="") -> Audio:
-        if not self._upload_addrs():
-            await self._get_bdh_session()
+        await self._ensure_bdh_session()
         fmd5, fsha1, fl = calc_file_hash_and_length(file)
         info = decoder_audio.decode(file)
         self.logger.debug(f"audio info: {info.type.name}-{info.time:.2f}s")
@@ -465,8 +480,7 @@ class HighWaySession:
         return BytesIO(http.decompressed_body)
 
     async def upload_video(self, file: BinaryIO, gid=0, uid="", thumb: BinaryIO | None = None) -> Video:
-        if not self._upload_addrs():
-            await self._get_bdh_session()
+        await self._ensure_bdh_session()
         video_info = probe_video(file)
         if thumb is None:
             thumb = BytesIO(video_info.thumbnail)
@@ -572,8 +586,7 @@ class HighWaySession:
         return self._down_url(ret.download)
 
     async def upload_private_file(self, file: BinaryIO, uid: str, file_name: str = "") -> File:
-        if not self._upload_addrs():
-            await self._get_bdh_session()
+        await self._ensure_bdh_session()
         if not file_name:
             file_name = getattr(file, "name", "") or ""
             import os
@@ -635,8 +648,7 @@ class HighWaySession:
     async def upload_group_file(
         self, file: BinaryIO, grp_id: int, target_directory: str = "/", file_name: str = ""
     ) -> File:
-        if not self._upload_addrs():
-            await self._get_bdh_session()
+        await self._ensure_bdh_session()
         if not file_name:
             file_name = getattr(file, "name", "") or ""
             import os

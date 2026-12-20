@@ -1,6 +1,7 @@
 import asyncio
 import gzip
 import json
+import socket
 import zlib
 from dataclasses import dataclass
 from typing import overload, Literal
@@ -60,6 +61,15 @@ class HttpCat:
         self._stop_flag = True
         self._timeout = timeout
         self.header["Connection"] = "keep-alive"
+
+    @staticmethod
+    def _set_tcp_nodelay(writer: asyncio.StreamWriter) -> None:
+        sock = writer.get_extra_info("socket")
+        if sock is not None:
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
 
     @classmethod
     def _encode_header(cls, method: str, path: str, header: dict[str, str], *, protocol="HTTP/1.1") -> bytearray:
@@ -151,6 +161,7 @@ class HttpCat:
         cookies: dict[str, str] | None = None,
         wait_rsp: Literal[True] = True,
         loop: asyncio.AbstractEventLoop | None = None,
+        timeout: float | None = None,
     ) -> HttpResponse: ...
 
     @classmethod
@@ -167,6 +178,7 @@ class HttpCat:
         cookies: dict[str, str] | None = None,
         wait_rsp: Literal[False] = False,
         loop: asyncio.AbstractEventLoop | None = None,
+        timeout: float | None = None,
     ) -> None: ...
 
     @classmethod
@@ -182,6 +194,7 @@ class HttpCat:
         cookies: dict[str, str] | None = None,
         wait_rsp: bool = True,
         loop: asyncio.AbstractEventLoop | None = None,
+        timeout: float | None = None,
     ) -> HttpResponse | None:
         if not loop:
             loop = asyncio.get_running_loop()
@@ -196,13 +209,23 @@ class HttpCat:
         if cookies:
             header["Cookie"] = "; ".join([f"{k}={v}" for k, v in cookies.items()])
 
-        writer.write(cls._encode_header(method, path, header))
-        if body:
-            writer.write(body)
-        await writer.drain()
+        header_buf = cls._encode_header(method, path, header)
+        if body and len(body) <= 65536:
+            header_buf += body
+            writer.write(header_buf)
+        else:
+            writer.write(header_buf)
+            if body:
+                writer.write(body)
+        if timeout:
+            await asyncio.wait_for(writer.drain(), timeout)
+        else:
+            await writer.drain()
 
         if wait_rsp:
             try:
+                if timeout:
+                    return await asyncio.wait_for(cls._parse_response(reader), timeout)
                 return await cls._parse_response(reader)
             finally:
                 if header["Connection"] == "close":
@@ -226,6 +249,7 @@ class HttpCat:
             reader, writer = await asyncio.wait_for(asyncio.open_connection(*address, ssl=ssl), conn_timeout)
         else:
             reader, writer = await asyncio.open_connection(*address, ssl=ssl)
+        cls._set_tcp_nodelay(writer)
         resp = await cls._request(address[0], reader, writer, method, path, header, body, cookies, True, loop)
         _logger.debug(f"request({method})[{resp.code}]: {url}")
         if resp.code // 100 == 3 and follow_redirect and max_redirect > 0:
@@ -242,13 +266,15 @@ class HttpCat:
             raise AssertionError("connection stopped")
         self.header["Host"] = f"{self.host}:{self.port}"
         if not (self._reader and self._writer):
-            if conn_timeout:
+            connect_timeout = conn_timeout or self._timeout
+            if connect_timeout:
                 reader, writer = await asyncio.wait_for(
                     asyncio.open_connection(self.host, self.port, ssl=self.ssl),
-                    conn_timeout,
+                    connect_timeout,
                 )
             else:
                 reader, writer = await asyncio.open_connection(self.host, self.port, ssl=self.ssl)
+            self._set_tcp_nodelay(writer)
             self._reader = reader
             self._writer = writer
             _logger.debug(f"connected to {self.host}:{self.port}")
@@ -263,6 +289,7 @@ class HttpCat:
             body,
             self.cookie,
             True,
+            timeout=self._timeout,
         )
         _logger.debug(
             f"send_request({method})[{resp.code}]: http{'s' if self.ssl else ''}://{self.host}:{self.port}{path}"

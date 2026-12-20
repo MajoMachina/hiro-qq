@@ -1,4 +1,5 @@
 import binascii
+import os
 import struct
 from dataclasses import dataclass
 from typing import BinaryIO
@@ -33,16 +34,24 @@ class JPEGDecoder(BaseDecoder):
             if fio.read(1) != b"\xff":
                 raise ValueError("decoder fail")
             btype = fio.read(1)
-            data = fio.read(int.from_bytes(fio.read(2), "big") - 2)
+            if not btype:
+                raise ValueError("decoder fail")
+            seg_len = int.from_bytes(fio.read(2), "big") - 2
+            if seg_len < 0:
+                raise ValueError("decoder fail")
             if btype[0] in (192, 193, 194):  # C0-C2
-                depth, height, width, _ = struct.unpack("!BHHB", data[:6])
+                data = fio.read(6)
+                if len(data) < 6:
+                    raise ValueError("decoder fail")
+                depth, height, width, _ = struct.unpack("!BHHB", data)
                 return ImageInfo("jpg", width, height, depth)
+            fio.seek(seg_len, os.SEEK_CUR)
 
 
 class PNGDecoder(BaseDecoder):
     @classmethod
     def decode(cls, fio: BinaryIO) -> ImageInfo:
-        if fio.read(8).hex() != "89504e470d0a1a0a":
+        if fio.read(8) != b"\x89PNG\r\n\x1a\n":
             raise TypeError("not a valid png file")
         while True:
             raw_head = fio.read(8)
@@ -86,7 +95,7 @@ def decode(f: BinaryIO) -> ImageInfo:
     try:
         if head[:-1] == b"\xff\xd8":
             return JPEGDecoder.decode(f)
-        elif head.hex() == "89504e":
+        elif head == b"\x89PN":
             return PNGDecoder.decode(f)
         elif head == b"GIF":
             return GIFDecoder.decode(f)

@@ -1,20 +1,31 @@
 import time
-from hashlib import md5, sha1
-from typing import Any, BinaryIO
 from collections.abc import Awaitable
+from hashlib import md5, sha1
+from io import BytesIO
+from typing import Any, BinaryIO
 
 
-def calc_file_hash_and_length(*files: BinaryIO, bs=4096) -> tuple[bytes, bytes, int]:
+def calc_file_hash_and_length(*files: BinaryIO, bs: int = 262144) -> tuple[bytes, bytes, int]:
     fm, fs, length = md5(), sha1(), 0
     for f in files:
         try:
-            while True:
-                bl = f.read(bs)
-                fm.update(bl)
-                fs.update(bl)
-                length += len(bl)
-                if len(bl) != bs:
-                    break
+            if isinstance(f, BytesIO):
+                pos = f.tell()
+                with f.getbuffer() as view:
+                    if pos:
+                        with view[pos:] as chunk:
+                            fm.update(chunk)
+                            fs.update(chunk)
+                            length += len(chunk)
+                    else:
+                        fm.update(view)
+                        fs.update(view)
+                        length += len(view)
+            else:
+                while bl := f.read(bs):
+                    fm.update(bl)
+                    fs.update(bl)
+                    length += len(bl)
         finally:
             f.seek(0)
     return fm.digest(), fs.digest(), length

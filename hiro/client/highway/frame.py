@@ -5,19 +5,21 @@ from hiro.pb.highway.head import HighwayTransRespHead
 
 
 def write_frame(head: bytes, body: bytes) -> bytes:
-    buf = bytearray()
-    buf.append(0x28)
-    buf += struct.pack("!II", len(head), len(body))
-    buf += head
-    buf += body
-    buf.append(0x29)
-    return bytes(buf)
+    return b"".join(
+        (
+            b"\x28",
+            struct.pack("!II", len(head), len(body)),
+            head,
+            body,
+            b"\x29",
+        )
+    )
 
 
 def read_frame(
-    reader: BinaryIO,
+    reader: BinaryIO | bytes | bytearray | memoryview,
 ) -> tuple[HighwayTransRespHead, bytes]:
-    frame = reader.read()
+    frame = reader if isinstance(reader, (bytes, bytearray, memoryview)) else reader.read()
     if len(frame) < 10 or frame[0] != 0x28 or frame[-1] != 0x29:
         raise ValueError("Invalid Highway frame")
 
@@ -26,6 +28,10 @@ def read_frame(
     if len(frame) != expected_len:
         raise ValueError("Invalid frame length", expected_len, len(frame))
 
-    head = frame[9 : 9 + hl]
-    body = frame[9 + hl : 9 + hl + bl]
+    if isinstance(frame, bytes):
+        head = frame[9 : 9 + hl]
+        body = frame[9 + hl : 9 + hl + bl]
+    else:
+        head = bytes(frame[9 : 9 + hl])
+        body = bytes(frame[9 + hl : 9 + hl + bl])
     return HighwayTransRespHead.decode(head), body
