@@ -165,6 +165,8 @@ class Client(BaseClient):
             await self._key_exchange()
 
             android = self.app_info.os.casefold() == "android"
+            if android:
+                await self._android_alive()
             rsp = await self.password_login(password)
 
             while True:

@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import os
 import time
+from contextlib import suppress
 from typing import overload
 from collections.abc import Awaitable, Callable
 from collections.abc import Coroutine
@@ -21,6 +22,7 @@ from .packet import PacketBuilder
 from .wtlogin.enum import LoginErrorCode, QrCodeResult
 from .wtlogin.exchange import build_key_exchange_request, parse_key_exchange_response
 from .wtlogin.oicq import (
+    build_alive_packet,
     build_code2d_packet,
     build_login_packet,
     build_uni_packet,
@@ -372,7 +374,6 @@ class BaseClient:
         attach = await self._android_attach("810_9")
 
         android_id = device.android_id or hashlib.md5(device.guid.encode()).hexdigest()[:16]
-        qimei = device.qimei or "QIMEI" + hashlib.md5(f"{device.guid}-qimei".encode()).hexdigest()
 
         tlv = AndroidTlvBuilder()
         state, tlvs = await self._android_send(
@@ -381,7 +382,7 @@ class BaseClient:
                 tlv.t18_android(app, self.uin),
                 tlv.t1(self.uin),
                 tlv.t106_android(app, self.uin, md5_passwd, bytes.fromhex(device.guid), tgtgt_key),
-                tlv.t116(app.sub_sigmap),
+                tlv.t116(app.sub_sigmap, app.misc_bitmap),
                 tlv.t100_android(app, app.main_sigmap),
                 tlv.t107_android(),
                 tlv.t142(app.package_name),
@@ -400,12 +401,18 @@ class BaseClient:
                 tlv.t521_android(),
                 tlv.t525(),
                 tlv.t544(energy),
-                tlv.t545(qimei),
-                tlv.t547(generate_tlv548()),
+                tlv.t545(device.qimei or ""),
+                tlv.t548(generate_tlv548()),
                 tlv.t553(attach),
             ],
         )
         return self._handle_android_state(state, tlvs)
+
+    async def _android_alive(self) -> None:
+        # LagrangeV2 keeps the connection alive with Heartbeat.Alive before an Android password login.
+        seq = self.get_seq()
+        with suppress(Exception):
+            await self._network.send(build_alive_packet(self.uin, seq, self._sig), wait_seq=seq, timeout=5)
 
     async def _android_energy(self, data: str) -> bytes:
         get_energy = getattr(self._sign_provider, "get_energy", None)
@@ -416,7 +423,7 @@ class BaseClient:
         return await get_debug_xwid(data) if get_debug_xwid is not None else b""
 
     async def _android_send(self, cmd: int, tlvs_list: list[bytes]) -> tuple[int, dict[int, bytes]]:
-        builder = PacketBuilder().write_u16(cmd)
+        builder = PacketBuilder().write_u16(cmd).write_u16(len(tlvs_list))
         for item in tlvs_list:
             builder.write_bytes(item)
         packet = await self.send_uni_packet(
@@ -460,19 +467,20 @@ class BaseClient:
 
         return LoginErrorCode.unknown_error
 
-    def _android_common_tlvs(self) -> list[bytes]:
+    def _android_common_tlvs(self, with_session: bool = True) -> list[bytes]:
         tlvs = [AndroidTlvBuilder.t8()]
         if 0x104 in self._android_login_tlvs:
             tlvs.append(AndroidTlvBuilder.t104(self._android_login_tlvs[0x104]))
-        tlvs.append(AndroidTlvBuilder.t116(self.app_info.sub_sigmap))
-        if 0x174 in self._android_login_tlvs:
+        tlvs.append(AndroidTlvBuilder.t116(self.app_info.sub_sigmap, self.app_info.misc_bitmap))
+        if with_session and 0x174 in self._android_login_tlvs:
             tlvs.append(AndroidTlvBuilder.t174(self._android_login_tlvs[0x174]))
         return tlvs
 
     async def submit_android_captcha(self, ticket: str) -> LoginErrorCode:
+        # LagrangeV2's 0x810_2 carries no 0x174.
         tlvs = [
             AndroidTlvBuilder.t193(ticket.encode()),
-            *self._android_common_tlvs(),
+            *self._android_common_tlvs(with_session=False),
         ]
         if self._android_tlv547:
             tlvs.append(AndroidTlvBuilder.t547(self._android_tlv547))

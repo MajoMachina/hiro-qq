@@ -51,7 +51,7 @@ def build_login_packet(uin: int, cmd: str, app_info: AppInfo, body: bytes) -> by
         .write_u8(3)
         .write_u8(135)
         .write_u32(0)
-        .write_u8(19)
+        .write_u8(2 if app_info.os.casefold() == "android" else 19)
         .write_u16(0)
         .write_u16(app_info.app_client_version)
         .write_u32(0)
@@ -86,19 +86,24 @@ def build_uni_packet(
     body: bytes,
     msg_type: int | None = None,
 ) -> bytes:
+    android = app_info.os.casefold() == "android"
     trace = f"00-{os.urandom(16).hex()}-{os.urandom(8).hex()}-01"
 
     head: dict = {15: trace, 16: sig_info.uid}
-    if app_info.os.casefold() == "android":
+    if android:
         head[21] = 0 if msg_type == 0 else 32
         head[26] = 100
     if sign:
-        head[24] = {
+        secure = {
             1: bytes.fromhex(sign["sign"]),
             2: bytes.fromhex(sign["token"]),
             3: bytes.fromhex(sign["extra"]),
         }
+        if android:
+            secure = {k: v for k, v in secure.items() if v}
+        head[24] = secure
 
+    guid = device_info.guid.lower().encode() if android else bytes.fromhex(device_info.guid)
     sso_header = (
         PacketBuilder()
         .write_u32(seq)
@@ -108,7 +113,7 @@ def build_uni_packet(
         .write_bytes(sig_info.tgt, "u32")
         .write_string(cmd, "u32")
         .write_bytes(b"", "u32")
-        .write_bytes(bytes.fromhex(device_info.guid), "u32")
+        .write_bytes(guid, "u32")
         .write_bytes(b"", "u32")
         .write_string(app_info.current_version, "u16")
         .write_bytes(proto_encode(head), "u32")
@@ -128,6 +133,29 @@ def build_uni_packet(
         .write_bytes(encrypted)
     ).pack()
 
+    return PacketBuilder().write_bytes(service, "u32").pack()
+
+
+def build_alive_packet(uin: int, seq: int, sig_info: SigInfo) -> bytes:
+    head = {15: f"00-{os.urandom(16).hex()}-{os.urandom(8).hex()}-01", 16: sig_info.uid, 21: 32, 26: 100}
+    sso_head = (
+        PacketBuilder()
+        .write_string("Heartbeat.Alive", "u32")
+        .write_bytes(b"", "u32")
+        .write_bytes(proto_encode(head), "u32")
+        .pack()
+    )
+    body = PacketBuilder().write_bytes(sso_head, "u32").write_bytes(b"\x00\x00\x00\x04", "u32").pack()
+    service = (
+        PacketBuilder()
+        .write_u32(13)
+        .write_u8(0)
+        .write_u32(seq)
+        .write_u8(0)
+        .write_string(str(uin), "u32")
+        .write_bytes(body)
+        .pack()
+    )
     return PacketBuilder().write_bytes(service, "u32").pack()
 
 

@@ -72,7 +72,9 @@ class Hiro:
         else:
             app_info = app_list[self._protocol]
         if self._fetch_appinfo and self._sign_url:
-            remote_app_info = await fetch_appinfo(self._sign_url)
+            # Android sign servers serve appinfo_v2 under /sign.
+            sign_url = self._sign_url.rstrip("/") + "/sign" if app_info.os.casefold() == "android" else self._sign_url
+            remote_app_info = await fetch_appinfo(sign_url)
             if remote_app_info:
                 app_info = remote_app_info
                 log.root.info("AppInfo: fetched from sign server")
