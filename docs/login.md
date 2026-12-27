@@ -85,13 +85,13 @@ https://YOUR_TOKEN@sign.example.com/api/sign/sec-sign
 具体请求方式（见 `hiro/utils/sign.py`）：
 
 - **PC 协议**：直接向 `sign_url` 发 `POST` 签名请求。
-- **Android 协议**：向 `sign_url` 发 `POST` 签名请求，并在 `sign_url` 后面分别拼 `/energy` 和 `/get_tlv553` 获取 TLV 544 / 553。
+- **Android 协议**：`sign_url` 填签名服务的基础地址，库会向 `{sign_url}/sign` 发 `POST` 签名请求，并向 `{sign_url}/energy` 和 `{sign_url}/get_tlv553` 获取 TLV 544 / 553。
 
 签名服务接口可以参考 [Lagrange SignApiGuide](https://github.com/LagrangeDev/SignApiGuide)，但请注意，**NTQQ PC 的签名服务与 Android 不可通用**。
 
 ## 从签名服务获取 `AppInfo`
 
-把 `fetch_appinfo=True` 打开后，启动时会向 `{sign_url}/appinfo_v2` 发 `GET` 拉一份 `AppInfo`；拉不到会自动退回内置参数，不会卡登录。
+把 `fetch_appinfo=True` 打开后，启动时会向 `{sign_url}/appinfo_v2`（Android 协议是 `{sign_url}/sign/appinfo_v2`）发 `GET` 拉一份 `AppInfo`；拉不到会自动退回内置参数，不会卡登录。
 
 ```python
 bot = Hiro(

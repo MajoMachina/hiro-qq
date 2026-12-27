@@ -187,7 +187,9 @@ class AndroidSignProvider:
         purl = parse.urlparse(upstream_url)
         self._token = purl.username or None
         netloc = (purl.hostname or "") + (f":{purl.port}" if purl.port else "")
-        self._url = parse.urlunparse(purl._replace(netloc=netloc))
+        # Android sign APIs keep /sign, /energy and /get_tlv553 side by side under one base url.
+        path = purl.path.rstrip("/")
+        self._base = parse.urlunparse(purl._replace(netloc=netloc, path=path))
         self._uin = uin
         self._guid = guid
         self._qua = qua
@@ -208,7 +210,7 @@ class AndroidSignProvider:
 
     async def _request(self, endpoint: str, params: dict) -> dict:
         ret = await HttpCat.request(
-            "POST", f"{self._url}/{endpoint}", body=json.dumps(params).encode("utf-8"), header=self._headers()
+            "POST", f"{self._base}/{endpoint}", body=json.dumps(params).encode("utf-8"), header=self._headers()
         )
         if ret.code != 200:
             raise ConnectionError(ret.code, ret.body)
@@ -279,7 +281,7 @@ class AndroidSignProvider:
         for attempt in range(max_retries):
             try:
                 start_time = time.time()
-                ret = await HttpCat.request("POST", self._url, body=body, header=self._headers())
+                ret = await HttpCat.request("POST", f"{self._base}/sign", body=body, header=self._headers())
                 if ret.code != 200:
                     raise ConnectionError(ret.code, ret.body)
 

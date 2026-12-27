@@ -186,7 +186,7 @@ class AndroidTlvBuilder(CommonTlvBuilder):
             .write_u32(app_info.pt_os_version)
             .write_u32(app_info.app_id)
             .write_i32(app_info.app_client_version)
-            .write_u32(uin)
+            .write_u64(uin)
             .write_u32(timestamp())
             .write_u32(0)
             .write_u8(1)
@@ -200,7 +200,7 @@ class AndroidTlvBuilder(CommonTlvBuilder):
             .write_string(str(uin), "u16", False)
             .write_i16(0)
         ).data
-        return cls().write_bytes(qqtea_encrypt(body, key), "u32", False).pack(0x106)
+        return cls().write_bytes(qqtea_encrypt(body, key)).pack(0x106)
 
     @classmethod
     def t107_android(cls) -> bytes:
@@ -240,7 +240,7 @@ class AndroidTlvBuilder(CommonTlvBuilder):
             .write_bytes(cls.t109(android_id))
             .write_bytes(cls.t52d(report))
             .write_bytes(cls.t124_android())
-            .write_bytes(cls.t128(app_info.os, bytes.fromhex(device.guid)))
+            .write_bytes(cls.t128(app_info.os, bytes.fromhex(device.guid), guid_flag=0))
             .write_bytes(cls.t16e(device.device_name))
         )
         return PacketBuilder(tgtgt_key).write_bytes(inner.data).pack(0x144)

@@ -104,26 +104,20 @@ class CommonTlvBuilder(PacketBuilder):
         return (cls().write_u16(pic_type).write_u8(cap_type).write_u16(pic_size).write_u8(ret_type)).pack(0x107)
 
     @classmethod
-    def t116(cls, sub_sigmap: int) -> bytes:
-        return (
-            cls()
-            .write_u8(0)
-            .write_u32(12058620)  # unknown?
-            .write_u32(sub_sigmap)
-            .write_u8(0)
-        ).pack(0x116)
+    def t116(cls, sub_sigmap: int, misc_bitmap: int = 12058620) -> bytes:
+        return (cls().write_u8(0).write_u32(misc_bitmap).write_u32(sub_sigmap).write_u8(0)).pack(0x116)
 
     @classmethod
     def t124(cls) -> bytes:
         return cls().write_bytes(bytes(12)).pack(0x124)
 
     @classmethod
-    def t128(cls, app_info_os: str, device_guid: bytes) -> bytes:
+    def t128(cls, app_info_os: str, device_guid: bytes, guid_flag: int = 1) -> bytes:
         return (
             cls()
             .write_u16(0)
             .write_u8(0)
-            .write_u8(1)
+            .write_u8(guid_flag)
             .write_u8(0)
             .write_u32(0)
             .write_string(app_info_os, "u16", False)

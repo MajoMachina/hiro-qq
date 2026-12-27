@@ -66,7 +66,7 @@ def parse_sso_frame(buffer: bytes, is_oicq_body=False) -> SSOPacket:
 
     data = reader.read_bytes_with_length("u32", False)
     if data:
-        if compress_type == 0:
+        if compress_type in (0, 4):
             pass
         elif compress_type == 1:
             data = zlib.decompress(data)
@@ -97,5 +97,11 @@ def parse_oicq_body(buffer: bytes) -> bytes:
     body = buffer[16:-1]
     if enc_type == 0:
         return _decrypt_required(body, ecdh["secp192k1"].share_key, "OICQ body")
+    elif enc_type == 4:
+        # The server sends a fresh public key and encrypts the body under the share key derived from it.
+        raw = _decrypt_required(body, ecdh["secp192k1"].share_key, "OICQ body")
+        pub_len = struct.unpack("!H", raw[:2])[0]
+        share_key = ecdh["secp192k1"].exchange(raw[2 : 2 + pub_len])
+        return _decrypt_required(raw[2 + pub_len :], share_key, "OICQ body")
     else:
         raise ValueError(f"Unknown encrypt type: {enc_type}")
