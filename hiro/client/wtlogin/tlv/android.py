@@ -55,6 +55,8 @@ def generate_tlv548() -> bytes:
     dst = dst_num.to_bytes((dst_num.bit_length() + 7) // 8, "big")
     tgt = sha256(dst).digest()
 
+    # Build the native challenge and solve it through the same response path as
+    # a server-provided TLV 546 challenge.
     inner = (
         PacketBuilder()
         .write_u8(1)
@@ -67,21 +69,19 @@ def generate_tlv548() -> bytes:
         .write_bytes(tgt, "u16", False)
     ).pack()
 
-    return (
+    challenge = (
         PacketBuilder()
         .write_u8(1)
         .write_u8(2)
         .write_u8(1)
-        .write_u8(1)
+        .write_u8(2)
         .write_u16(10)
         .write_bytes(bytes(2))
         .write_bytes(bytes(src), "u16", False)
         .write_bytes(tgt, "u16", False)
         .write_bytes(inner, "u16", False)
-        .write_bytes(dst, "u16", False)
-        .write_u32(0)
-        .write_u32(10000)
     ).pack()
+    return generate_tlv547(challenge)
 
 
 def generate_tlv547(tlv546: bytes) -> bytes:
@@ -89,7 +89,7 @@ def generate_tlv547(tlv546: bytes) -> bytes:
     version = reader.read_u8()
     typ = reader.read_u8()
     hash_type = reader.read_u8()
-    ok = reader.read_u8() == 0
+    reader.read_u8()
     max_index = reader.read_u16()
     reserved = reader.read_bytes(2)
     src = reader.read_bytes(reader.read_u16())
@@ -115,7 +115,7 @@ def generate_tlv547(tlv546: bytes) -> bytes:
         .write_u8(version)
         .write_u8(typ)
         .write_u8(hash_type)
-        .write_u8(1 if ok else 0)
+        .write_u8(1)
         .write_u16(max_index)
         .write_bytes(reserved)
         .write_bytes(src, "u16", False)
