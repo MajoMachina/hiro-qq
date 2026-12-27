@@ -24,6 +24,9 @@ class PBRegisterRequest(ProtoStruct):
     set_mute: int = proto_field(7, default=0)  # ?
     register_vendor_type: int = proto_field(8, default=0)  # ?
     register_type: int = proto_field(9, default=1)
+    business_info: dict | None = proto_field(10, default=None)
+    battery_status: int | None = proto_field(11, default=None)
+    field_12: int | None = proto_field(12, default=None)
 
     @classmethod
     def build(cls, app: AppInfo, device: DeviceInfo) -> "PBRegisterRequest":
@@ -36,6 +39,25 @@ class PBRegisterRequest(ProtoStruct):
                 system_kernel=device.system_kernel,
                 vendor_os_lower=app.vendor_os,
             ),
+        )
+
+    @classmethod
+    def build_android(cls, app: AppInfo, device: DeviceInfo) -> "PBRegisterRequest":
+        return cls(
+            guid=device.guid.upper(),
+            current_version=app.current_version,
+            field_4=0,
+            device_info=_DeviceInfo(
+                device_name=device.device_name,
+                vendor_os="alioth",
+                system_kernel="13",
+                vendor_name="MIUI",
+                vendor_os_lower="V816",
+            ),
+            register_vendor_type=6,
+            register_type=1,
+            business_info={1: 1, 2: 1},
+            battery_status=0,
         )
 
 
@@ -109,6 +131,24 @@ class PBSsoInfoSyncRequest(ProtoStruct):
             register_info=PBRegisterRequest.build(app, device),
             unknown_f10=UnknownInfo(),
             app_state=CurrentAppState.build(),
+        )
+
+    @classmethod
+    def build_android(cls, app: AppInfo, device: DeviceInfo) -> "PBSsoInfoSyncRequest":
+        return cls(
+            sync_flag=735,
+            req_rand=random.randint(114, 514),
+            current_active_stats=2,
+            grp_last_msg_time=0,
+            c2c_info=SsoC2cInfo.build(),
+            normal_cfg=NormalCfg(int_cfg={46: 0, 283: 0}),
+            register_info=PBRegisterRequest.build_android(app, device),
+            unknown_f10=UnknownInfo(f2=1),
+            app_state=CurrentAppState(
+                is_delay_request=False,
+                app_state=1,
+                silence_state=0,
+            ),
         )
 
 

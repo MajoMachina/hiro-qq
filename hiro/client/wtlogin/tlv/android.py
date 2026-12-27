@@ -290,6 +290,10 @@ class AndroidTlvBuilder(CommonTlvBuilder):
         return cls().write_i16(1).write_i16(0x536).write_bytes(bytes.fromhex("020100"), "u16", False).pack(0x525)
 
     @classmethod
+    def t542(cls) -> bytes:
+        return cls().write_bytes(bytes.fromhex("4A0760017801800101")).pack(0x542)
+
+    @classmethod
     def t52d(cls, report: dict[int, str]) -> bytes:
         return cls().write_bytes(proto_encode(report)).pack(0x52D)
 

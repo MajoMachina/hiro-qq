@@ -153,8 +153,9 @@ class Client(BaseClient):
             raise AssertionError("siginfo not found, you must login first")
 
     async def login(self, password: str = "", qrcode_path: str | None = None) -> bool:
+        android = self.app_info.os.casefold() == "android"
         try:
-            if self._sig.temp_pwd:
+            if not android and self._sig.temp_pwd:
                 rsp = await self.easy_login()
                 if rsp:
                     return True
@@ -162,11 +163,10 @@ class Client(BaseClient):
             log.login.error("EasyLogin fail", exc_info=e)
 
         if password:
-            await self._key_exchange()
-
-            android = self.app_info.os.casefold() == "android"
             if android:
                 await self._android_alive()
+            else:
+                await self._key_exchange()
             rsp = await self.password_login(password)
 
             while True:

@@ -16,7 +16,8 @@ def build_register_request(app: AppInfo, device: DeviceInfo) -> bytes:
 
 # trpc.msg.register_proxy.RegisterProxy.SsoInfoSync
 def build_sso_info_sync(app: AppInfo, device: DeviceInfo) -> bytes:
-    return PBSsoInfoSyncRequest.build(app, device).encode()
+    builder = PBSsoInfoSyncRequest.build_android if app.os.casefold() == "android" else PBSsoInfoSyncRequest.build
+    return builder(app, device).encode()
 
 
 # trpc.qq_new_tech.status_svc.StatusService.SsoHeartBeat

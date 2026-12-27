@@ -373,7 +373,10 @@ class BaseClient:
         energy = await self._android_energy("810_9")
         attach = await self._android_attach("810_9")
 
-        android_id = device.android_id or hashlib.md5(device.guid.encode()).hexdigest()[:16]
+        if not device.android_id:
+            device.android_id = os.urandom(8).hex()
+        if not device.qimei or device.qimei.startswith("QIMEI"):
+            device.qimei = os.urandom(18).hex()
 
         tlv = AndroidTlvBuilder()
         state, tlvs = await self._android_send(
@@ -386,7 +389,7 @@ class BaseClient:
                 tlv.t100_android(app, app.main_sigmap),
                 tlv.t107_android(),
                 tlv.t142(app.package_name),
-                tlv.t144_report(app, device, tgtgt_key, android_id),
+                tlv.t144_report(app, device, tgtgt_key, device.android_id),
                 tlv.t145(bytes.fromhex(device.guid)),
                 tlv.t147_android(app),
                 tlv.t154(),
@@ -394,16 +397,17 @@ class BaseClient:
                 tlv.t8(),
                 tlv.t511(),
                 tlv.t187(),
-                tlv.t188(android_id),
+                tlv.t188(device.android_id),
                 tlv.t191(0x82),
                 tlv.t177_android(app.wtlogin_sdk),
                 tlv.t516(),
                 tlv.t521_android(),
                 tlv.t525(),
                 tlv.t544(energy),
-                tlv.t545(device.qimei or ""),
+                tlv.t545(device.qimei),
                 tlv.t548(generate_tlv548()),
                 tlv.t553(attach),
+                tlv.t542(),
             ],
         )
         return self._handle_android_state(state, tlvs)
@@ -486,6 +490,7 @@ class BaseClient:
             tlvs.append(AndroidTlvBuilder.t547(self._android_tlv547))
         tlvs.append(AndroidTlvBuilder.t544(await self._android_energy("810_2")))
         tlvs.append(AndroidTlvBuilder.t553(await self._android_attach("810_2")))
+        tlvs.append(AndroidTlvBuilder.t542())
 
         state, rsp = await self._android_send(0x02, tlvs)
         return self._handle_android_state(state, rsp)
@@ -495,6 +500,7 @@ class BaseClient:
             *self._android_common_tlvs(),
             AndroidTlvBuilder.t17a(),
             AndroidTlvBuilder.t197(),
+            AndroidTlvBuilder.t542(),
             AndroidTlvBuilder.t553(await self._android_attach("810_8")),
         ]
         state, rsp = await self._android_send(0x08, tlvs)
@@ -506,6 +512,7 @@ class BaseClient:
             AndroidTlvBuilder.t17c(code),
             AndroidTlvBuilder.t401(),
             AndroidTlvBuilder.t198(),
+            AndroidTlvBuilder.t542(),
             AndroidTlvBuilder.t544(await self._android_energy("810_7")),
             AndroidTlvBuilder.t553(await self._android_attach("810_7")),
         ]
